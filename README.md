@@ -37,7 +37,7 @@ The URLs are reserved demo domains; the adapter intercepts all requests before a
 
 All demo accounts use `Pass@123`.
 
-## Architecture — Clean Architecture with BLoC/Cubit (MVVM presentation pattern)
+## Architecture — Clean Architecture with BLoC/Cubit
 
 ```
 apps/field_sales/lib/
@@ -83,7 +83,7 @@ packages/feature_leads/lib/src/
 ```
 
 Dependency direction: View → ViewModel → use case → repository contract.
-The data implementation fulfils the contract and delegates to local/remote data sources. JSON mapping is isolated in DTOs; role policies and validation are in the domain, independent of widgets. The app composition root injects concrete implementations, constructs a separate repository per session and keeps feature packages independent. List BLoC models search, loading and paging as sequential events; Cubit handles direct form and session commands. Both act as ViewModels, not generic service locators.
+The data implementation fulfils the contract and delegates to local/remote data sources. JSON mapping is isolated in DTOs; role policies and validation are in the domain, independent of widgets. The app composition root injects concrete implementations, constructs a separate repository per session and keeps feature packages independent. List BLoC models search, loading and paging as typed events with restartable handlers; Cubit handles direct form and session commands. Both act as ViewModels, not generic service locators.
 
 ### Authentication and refresh
 
@@ -119,6 +119,8 @@ dart run melos run test
 
 Tests cover concurrent 401 refresh, refresh rejection, refresh 500 preservation, retry-once, session restore, mock pagination, persistent Hive snapshots, direct outbox coalescing and rebase, UUID idempotency, 500 mid-queue retries, permanent 4xx isolation, concurrent local edit while syncing, server-error cached fallback, stale-version conflicts, role rules, lead list BLoC states, and form validation. The GitHub Actions workflow runs analysis and tests on pushes and pull requests, then builds a debug dev APK.
 
+**Verified:** [GitHub Actions run on main](https://github.com/twiraparmar/tyrios-field-sales-lite/actions/runs/50314583490) passed static analysis, all automated tests, and the dev APK build and artifact upload using Flutter stable 3.50.3.
+
 ## Demo walkthrough (2–3 minutes)
 
 1. Run the dev build, sign in as rep1, and show the 15 assigned leads.
@@ -129,8 +131,8 @@ Tests cover concurrent 401 refresh, refresh rejection, refresh 500 preservation,
 
 ## Scope and next steps
 
-Implemented the four core features, Android flavors, the in-process mock, test source, and CI configuration. Optional deep links, method channels, crash reporting and integration testing are not included. Native iOS dev/prod schemes and bundle IDs are included; iOS and Android device-level builds and recording are pending. The analysis/tests, Android build, and CI status must be verified before submission. Next steps include checking release signing with the company, stronger server-side security, exponential retry/backoff and retaining unresolved conflict drafts. Hive was chosen because it is explicitly required by the brief; a maintained alternative could be evaluated for production. The Flutter SDK Material import is retained for Flutter 3.x compatibility with targeted deprecation annotations, rather than changing UI libraries during the assignment.
+Implemented the four core features, Android flavors, the in-process mock, test source, and CI configuration. Optional deep links, method channels, crash reporting and integration testing are not included. Native iOS dev/prod schemes and bundle IDs are included. Android debug dev APK builds in CI; device-level walkthrough, iOS build verification and screen recording remain pending. Next steps include checking release signing with the company, stronger server-side security, exponential retry/backoff and retaining unresolved conflict drafts. Hive was chosen because it is explicitly required by the brief; a maintained alternative could be evaluated for production. The Flutter SDK Material import is retained for Flutter 3.x compatibility with targeted deprecation annotations, rather than changing UI libraries during the assignment.
 
 ### AI assistance
 
-AI assistance was used for implementation support, code review, and debugging the refresh/outbox edge cases and CI setup. The repository includes the actual implementation and tests so these decisions can be reviewed and explained during the walkthrough.
+AI was used for code review, implementation assistance and targeted debugging of token refresh, offline synchronization and CI. Analysis, tests and the Android dev APK build were verified through GitHub Actions.
