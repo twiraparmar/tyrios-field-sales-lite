@@ -1,0 +1,134 @@
+# TYRIOS Field Sales Lite
+
+Offline-capable Flutter CRM for the repalogic technical assignment. Built with Dart pub workspaces, Melos, BLoC/Cubit, Dio, Hive and secure storage.
+
+## Run locally
+
+Prerequisites: Flutter stable 3.x (CI pins 3.50.3 / Dart 3.14), Android SDK and JDK 17. From the repository root:
+
+```sh
+flutter pub get
+dart run melos bootstrap
+cd apps/field_sales
+flutter run --flavor dev
+# Or: flutter run --flavor prod
+```
+
+There is no server to start. Both variants use an in-process Dio mock adapter and separate configured base URLs. The mock contains 30 fictional leads, access tokens expire after 60 seconds, and 10% of requests return a simulated HTTP 500 by default. For deterministic local testing or recording:
+
+```sh
+flutter run --flavor dev --dart-define=MOCK_FAILURE_RATE=0
+```
+
+| Environment | App name | Android application ID | API base URL |
+| --- | --- | --- | --- |
+| dev | TYRIOS Field Sales Dev | com.tyrios.fieldsales.dev | https://dev-api.tyrios.test |
+| prod | TYRIOS Field Sales | com.tyrios.fieldsales | https://api.tyrios.test |
+
+On macOS with Xcode and CocoaPods, run the same flavor commands against an iOS simulator (bundle IDs match the Android IDs). iOS schemes are included but have not been verified on Xcode.
+
+The URLs are reserved demo domains; the adapter intercepts all requests before an actual socket is opened.
+
+| Account | Role |
+| --- | --- |
+| rep1@tyrios.test | Sales rep 1 |
+| rep2@tyrios.test | Sales rep 2 |
+| manager@tyrios.test | Sales manager |
+
+All demo accounts use `Pass@123`.
+
+## Architecture — MVVM + Clean Architecture
+
+```
+apps/field_sales/lib/
+  main.dart                         Entry point
+  app/
+    config/                         Flavor configuration
+    di/                             Composition root / dependency injection
+    services/                       Connectivity monitor
+    app.dart                        Theme and authenticated navigation
+  features/auth/presentation/
+    view_models/                    SessionViewModel (Cubit), SessionState
+    views/                          Login view
+
+packages/core_network/lib/src/
+  contracts/                        Token persistence contract
+  failures/                         Typed API failures
+  models/                           JWT identity and token model
+  services/                         Session lifecycle
+  interceptors/                     Dio single-flight refresh
+  repositories/                     Authentication repository
+  mock/                             In-memory API
+
+packages/core_storage/lib/src/
+  contracts/                        Persistent snapshot contract
+  local/                            Hive snapshot implementation
+  secure/                           Flutter secure token store
+
+packages/feature_leads/lib/src/
+  domain/
+    entities/                       Lead, draft, page, sync status
+    policies/                       Role and ownership policy
+    repositories/                   LeadRepository contract
+    use_cases/                      GetLeads, SaveLead, SyncLeads
+  data/
+    datasources/                    Dio remote and Hive local adapters
+    models/                         LeadDto, OutboxMutation
+    repositories/                   LeadRepositoryImpl
+  presentation/
+    view_models/                    List BLoC and form Cubit, state & events
+    views/                          Lead list and lead form
+```
+
+Dependency direction: View → ViewModel → use case → repository contract.
+The data implementation fulfils the contract and delegates to local/remote data sources. JSON mapping is isolated in DTOs; role policies and validation are in the domain, independent of widgets. The app composition root injects concrete implementations, constructs a separate repository per session and keeps feature packages independent. List BLoC models search, loading and paging as sequential events; Cubit handles direct form and session commands. Both act as ViewModels, not generic service locators.
+
+### Authentication and refresh
+
+Tokens are saved together in flutter_secure_storage, restored on startup, and the role is decoded from the JWT claim. A separate Dio instance handles login and refresh to avoid recursive interception. On 401, concurrent requests share a single refresh future; late stale-token responses reuse the refreshed token. Each request retries at most once. If refresh fails, the session is invalidated and both tokens and local data are cleared. Session generations prevent old in-flight requests from persisting data after logout.
+
+The mock JWT format is deliberately unsigned/demo-only. A real service must sign and validate JWTs and enforce authorization on the server. No real credentials or signing keys are committed.
+
+### Offline synchronization
+
+- The repository loads its role-scoped Hive snapshot, caches pages of 20 server leads and searches downloaded leads locally while offline.
+- Every local create/edit validates the form and checks permissions in the data layer. New leads receive a client UUID. The cache and outbox are persisted together before the UI reports success.
+- Repeated offline changes to the same lead coalesce into one mutation, retaining its original server version. A pending create stays a create until the first acknowledgement.
+- On connection return, and every eight seconds while connected, the app runs a serialized sync. Transient failures leave mutations queued. The mock POST is idempotent by UUID; a confirmed server copy replaces the local snapshot.
+- A rep can only read/edit their own leads; only managers can set Won or Lost. The mock endpoint also checks these rules. Manager-created leads must be assigned to rep 1 or rep 2.
+- Explicit logout (and failed refresh) clears cached leads and pending work as required. Unsynced work is therefore intentionally discarded on logout.
+
+### Conflicts
+
+Server wins on a stale PATCH (409): the mock returns the current lead, the repository stores that version, removes the rejected mutation and informs the user. This keeps the example deterministic and avoids silently overwriting another rep's change. A production version would retain the rejected draft for manual resolution.
+
+### Mock limitations and trade-offs
+
+The simulated server is in memory, so server edits reset when the process restarts; the device's cache and queued work persist. The demonstration refresh credentials are fixed per fictitious user so that restored sessions can refresh after process restarts. Connectivity detects network interfaces (not guaranteed internet reachability); the toolbar Wi-Fi icon also simulates offline mode, and actual connection errors map to offline failures. Offline search covers previously cached data rather than the entire server dataset. Pending local entries are shown immediately on the first page in addition to the server page when necessary.
+
+## Tests and CI
+
+Run from the root:
+
+```sh
+dart run melos run analyze
+dart run melos run test
+```
+
+Tests cover concurrent 401 refresh, refresh failure and session restore, mock pagination, persistent Hive snapshots, UUID retry/idempotency, queued create/edit coalescing, synchronization and stale-version conflicts, role rules, lead list BLoC states, and form validation. The GitHub Actions workflow runs analysis and tests on pushes and pull requests, then builds a debug dev APK.
+
+## Demo walkthrough (2–3 minutes)
+
+1. Run the dev build, sign in as rep1, and show the 15 assigned leads.
+2. Use the Wi-Fi icon to simulate offline mode. Edit a lead and save; show the Offline banner and pending count.
+3. Reconnect, wait for the queue to drain, and show the updated lead.
+4. Once 60 seconds have elapsed since login, pull to refresh. The debug console shows “Access token refreshed successfully” (no tokens logged).
+5. Log out and sign in as manager. Show both reps' leads and the Won/Lost options in the form. Do not log out while work is pending unless you intend to discard it.
+
+## Scope and next steps
+
+Implemented the four core features, Android flavors, the in-process mock, test source, and CI configuration. Optional deep links, method channels, crash reporting and integration testing are not included. Native iOS dev/prod schemes and bundle IDs are included; iOS and Android device-level builds and recording are pending. The analysis/tests, Android build, and CI status must be verified before submission. Next steps include checking release signing with the company, stronger server-side security, exponential retry/backoff and retaining unresolved conflict drafts.
+
+### AI assistance
+
+AI assistance was used for implementation and code review.
