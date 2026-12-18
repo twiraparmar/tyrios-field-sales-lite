@@ -119,9 +119,13 @@ dart run melos run test
 
 Tests cover concurrent 401 refresh, refresh rejection, refresh 500 preservation, retry-once, session restore, mock pagination, persistent Hive snapshots, direct outbox coalescing and rebase, UUID idempotency, 500 mid-queue retries, permanent 4xx isolation, concurrent local edit while syncing, server-error cached fallback, stale-version conflicts, role rules, lead list BLoC states, and form validation. The GitHub Actions workflow runs analysis and tests on pushes and pull requests, then builds a debug dev APK.
 
-**Verified:** [GitHub Actions run on main](https://github.com/twiraparmar/tyrios-field-sales-lite/actions/runs/50314583490) passed static analysis, all automated tests, and the dev APK build and artifact upload using Flutter stable 3.50.3.
+**Verified:** [GitHub Actions run on main](https://github.com/twiraparmar/tyrios-field-sales-lite/actions/runs/50316585027) passed static analysis, all automated tests, and the dev APK build and artifact upload using Flutter stable 3.50.3.
 
 ## Demo walkthrough (2–3 minutes)
+
+[Screen recording (2:08)](docs/demo/TYRIOS_Field_Sales_Demo.mp4) · [Token refresh log](docs/demo/TYRIOS_Token_Refresh_Log.txt) · [Verified recording workflow](https://github.com/twiraparmar/tyrios-field-sales-lite/actions/runs/50352898737).
+
+The recording captures the real Flutter application running in a browser with mock failures disabled. It demonstrates rep login, an offline status edit, reconnect and successful synchronization, expiry-triggered token refresh (see log), manager login and a Won status update. A separate [signed Android demo release APK](https://github.com/twiraparmar/tyrios-field-sales-lite/actions/runs/50350366492) was built and verified by apksigner using a temporary demo key; it is not Play Store signed.
 
 1. Run the dev build, sign in as rep1, and show the 15 assigned leads.
 2. Use the Wi-Fi icon to simulate offline mode. Edit a lead and save; show the Offline banner and pending count.
@@ -131,7 +135,7 @@ Tests cover concurrent 401 refresh, refresh rejection, refresh 500 preservation,
 
 ## Scope and next steps
 
-Implemented the four core features, Android flavors, the in-process mock, test source, and CI configuration. Optional deep links, method channels, crash reporting and integration testing are not included. Native iOS dev/prod schemes and bundle IDs are included. Android debug dev APK builds in CI; device-level walkthrough, iOS build verification and screen recording remain pending. Next steps include checking release signing with the company, stronger server-side security, exponential retry/backoff and retaining unresolved conflict drafts. Hive was chosen because it is explicitly required by the brief; a maintained alternative could be evaluated for production. The Flutter SDK Material import is retained for Flutter 3.x compatibility with targeted deprecation annotations, rather than changing UI libraries during the assignment.
+Implemented the four core features, Android flavors, the in-process mock, test source, and CI configuration. Optional deep links, method channels, crash reporting and integration testing are not included. Native iOS dev/prod schemes and bundle IDs are included. Android debug dev APK and signed demo release APK build in CI; the browser walkthrough is recorded. Android physical-device and iOS build verification remain pending. Next steps include checking release signing with the company, stronger server-side security, exponential retry/backoff and retaining unresolved conflict drafts. Hive was chosen because it is explicitly required by the brief; a maintained alternative could be evaluated for production. The Flutter SDK Material import is retained for Flutter 3.x compatibility with targeted deprecation annotations, rather than changing UI libraries during the assignment.
 
 ### AI assistance
 
