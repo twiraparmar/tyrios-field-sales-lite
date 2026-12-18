@@ -9,9 +9,10 @@ workspace:
   - packages/feature_leads
 dev_dependencies:
   melos: ^7.0.0
+  flutter_lints: ^5.0.0
 melos:
   scripts:
     analyze:
-      run: melos exec -- flutter analyze
+      run: dart run melos exec -- flutter analyze
     test:
-      run: melos exec --dir-exists=test -- flutter test
+      run: dart run melos exec --dir-exists=test -- flutter test
