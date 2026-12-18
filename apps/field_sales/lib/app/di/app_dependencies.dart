@@ -28,9 +28,9 @@ class AppDependencies {
       online: () => network.online,
       failureRate: config.failureRate,
     );
-    final auth = Dio(BaseOptions(baseUrl: config.baseUrl))
+    final auth = Dio(BaseOptions(baseUrl: config.baseUrl, connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 15), sendTimeout: const Duration(seconds: 15)))
       ..httpClientAdapter = MockAdapter(mock);
-    final api = Dio(BaseOptions(baseUrl: config.baseUrl))
+    final api = Dio(BaseOptions(baseUrl: config.baseUrl, connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 15), sendTimeout: const Duration(seconds: 15)))
       ..httpClientAdapter = MockAdapter(mock);
     api.interceptors.add(
       RefreshInterceptor(

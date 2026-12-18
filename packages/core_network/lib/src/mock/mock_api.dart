@@ -58,6 +58,7 @@ class MockApi {
   int refreshCalls = 0;
   int _serial = 0;
   final _refreshTokens = <String, String>{};
+  final _consumedTokens = <String>{};
   String _part(Object value) =>
       base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
   Map<String, dynamic> _issue(String id) {
@@ -71,8 +72,8 @@ class MockApi {
     // Mock-only format; authorization is also checked at each endpoint.
     final access =
         '${_part({'alg': 'none', 'typ': 'JWT'})}.${_part(payload)}.demo';
-    // Stable demo refresh credential lets session restoration work after mock restart.
-    final refresh = 'demo-refresh-$id';
+    // Mock-only nonce; rotation is enforced during the mock process lifetime.
+    final refresh = 'demo-refresh-$id-${clock().microsecondsSinceEpoch}-${++_serial}-${random.nextInt(1 << 31)}';
     _refreshTokens[refresh] = id;
     return {'accessToken': access, 'refreshToken': refresh};
   }
@@ -112,7 +113,7 @@ class MockApi {
         ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
         : <String, dynamic>{};
     if (path == '/auth/refresh') refreshCalls++;
-    if (random.nextDouble() < failureRate) {
+    if (path.startsWith('/leads') && random.nextDouble() < failureRate) {
       return _response(500, {'message': 'Simulated server error'});
     }
     if (path == '/auth/token' && method == 'POST') {
@@ -129,14 +130,12 @@ class MockApi {
     }
     if (path == '/auth/refresh' && method == 'POST') {
       final token = body['refreshToken'];
-      final id =
-          _refreshTokens[token] ??
-          {
-            'demo-refresh-rep1': 'rep1',
-            'demo-refresh-rep2': 'rep2',
-            'demo-refresh-manager': 'manager',
-          }[token];
+      if (token is! String || _consumedTokens.contains(token)) return _response(401, {});
+      // A restarted demo process has no server persistence; accept the demo token format.
+      final match = RegExp(r'^demo-refresh-(rep1|rep2|manager)-\d+-\d+-\d+$').firstMatch(token);
+      final id = _refreshTokens.remove(token) ?? match?.group(1);
       if (id == null) return _response(401, {});
+      _consumedTokens.add(token);
       return _response(200, _issue(id));
     }
     final id = _user(request);

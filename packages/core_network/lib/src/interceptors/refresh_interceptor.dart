@@ -50,9 +50,14 @@ class RefreshInterceptor extends Interceptor {
       if (session.generation != generation) return null;
       onRefresh?.call();
       return tokens;
-    } catch (_) {
-      if (session.generation == generation) await session.logout();
-      return null;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if ((status == 401 || status == 403) && session.generation == generation) {
+        await session.logout();
+        return null;
+      }
+      // A temporary failure is not proof that the refresh credential is invalid.
+      rethrow;
     }
   }
 
@@ -80,7 +85,9 @@ class RefreshInterceptor extends Interceptor {
           final future = _renew(generation);
           _refresh = future;
           unawaited(
-            future.whenComplete(() {
+            future.then<void>((_) {
+              if (identical(_refresh, future)) _refresh = null;
+            }, onError: (Object _, StackTrace __) {
               if (identical(_refresh, future)) _refresh = null;
             }),
           );
