@@ -1,4 +1,4 @@
-import 'package:core_network/core_network.dart';
+import '../failures/lead_failure.dart';
 
 import 'lead.dart';
 
@@ -24,10 +24,7 @@ class LeadDraft {
     if (nameError(name) != null ||
         companyError(company) != null ||
         phoneError(phone) != null) {
-      throw const ApiFailure(
-        FailureKind.invalid,
-        'Please check the lead details.',
-      );
+      throw const LeadValidationFailure('Please check the lead details.');
     }
   }
 }

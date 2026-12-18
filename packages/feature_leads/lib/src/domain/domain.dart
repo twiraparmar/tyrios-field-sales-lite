@@ -5,3 +5,5 @@ export 'entities/sync_status.dart';
 export 'repositories/leads.dart';
 export 'use_cases/lead_use_cases.dart';
 export 'policies/lead_policy.dart';
+export 'entities/lead_actor.dart';
+export 'failures/lead_failure.dart';

@@ -7,36 +7,38 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/domain.dart';
 import '../models/lead_dto.dart';
-import '../models/outbox_mutation.dart';
 import '../datasources/lead_remote_data_source.dart';
 import '../datasources/lead_local_data_source.dart';
+import '../sync/outbox_queue.dart';
+import '../sync/sync_engine.dart';
 
-/// One repository per authenticated session. Serializes all cache/outbox operations.
+/// The serial lock protects only snapshot reads/writes. HTTP runs outside the lock.
 class LeadRepositoryImpl implements LeadSessionRepository {
   LeadRepositoryImpl({
-    required Dio api,
-    required SnapshotStore store,
-    required this.identity,
-    required this.isOnline,
-    required this.sessionActive,
-  }) : remote = LeadRemoteDataSource(api),
-       local = LeadLocalDataSource(store);
+    required Dio api, required SnapshotStore store, required Identity identity,
+    required this.isOnline, required this.sessionActive,
+  }) : identity = LeadActor(identity.id, identity.role == Role.manager ? LeadRole.manager : LeadRole.representative),
+       remote = LeadRemoteDataSource(api), local = LeadLocalDataSource(store);
   final LeadRemoteDataSource remote;
   final LeadLocalDataSource local;
+  late final SyncEngine _engine = SyncEngine(remote);
   @override
-  final Identity identity;
+  final LeadActor identity;
   final bool Function() isOnline, sessionActive;
   final _cache = <String, Lead>{};
-  final _queue = <String, OutboxMutation>{};
+  final _outbox = OutboxQueue();
   final _events = StreamController<SyncStatus>.broadcast();
   Future<void> _tail = Future.value();
-  bool _closed = false;
-  bool _loaded = false;
-  String get _scope => '${identity.id}:${identity.role.name}';
+  bool _closed = false, _loaded = false, _syncing = false;
+  String get _scope => '${identity.id}:${identity.isManager ? 'manager' : 'rep'}';
   @override
   bool get online => isOnline();
   @override
-  int get pending => _queue.length;
+  int get pending => _outbox.pending.length;
+  @override
+  Set<String> get pendingIds => Set.unmodifiable(_outbox.pending.keys);
+  @override
+  Set<String> get failedIds => Set.unmodifiable(_outbox.failed.keys);
   @override
   Stream<SyncStatus> get changes => _events.stream;
 
@@ -50,151 +52,102 @@ class LeadRepositoryImpl implements LeadSessionRepository {
     _tail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return next;
   }
-
   void _checkSession() {
-    if (_closed || !sessionActive()) {
-      throw const ApiFailure(FailureKind.unauthorized, 'Session ended.');
-    }
+    if (_closed || !sessionActive()) throw const LeadSessionFailure('Session ended.');
   }
-
   bool _visible(Lead lead) => LeadPolicy(identity).canAccess(lead);
   Future<void> _load() async {
     final snapshot = await local.read(_scope);
     if (snapshot != null) {
       for (final json in (snapshot['leads'] as List? ?? [])) {
-        final lead = LeadDto.fromJson(Map<String, dynamic>.from(json as Map))
-            .entity;
+        final lead = LeadDto.fromJson(Map<String,dynamic>.from(json as Map)).entity;
         if (_visible(lead)) _cache[lead.id] = lead;
       }
-      for (final json in (snapshot['queue'] as List? ?? [])) {
-        final item = OutboxMutation.fromJson(
-          Map<String, dynamic>.from(json as Map),
-        );
-        if (_visible(item.lead)) _queue[item.lead.id] = item;
-      }
+      _outbox.restore(snapshot, _visible);
     }
     _loaded = true;
   }
-
-  Future<void> _persist() async {
-    _checkSession();
-    await local.write(_scope, {
-      'leads': _cache.values.map((l) => LeadDto(l).toJson()).toList(),
-      'queue': _queue.values.map((m) => m.toJson()).toList(),
-    });
-  }
-
+  Map<String,dynamic> _snapshot() => {
+    'leads': _cache.values.map((l) => LeadDto(l).toJson()).toList(),
+    ..._outbox.toJson(),
+  };
+  Future<void> _persist() async { _checkSession(); await local.write(_scope, _snapshot()); }
   void _notify([String? message]) {
     if (!_closed) _events.add(SyncStatus(pending: pending, message: message));
   }
-
-  List<Lead> _cached(String query) =>
-      _cache.values
-          .where(
-            (lead) =>
-                _visible(lead) &&
-                lead.name.toLowerCase().contains(query.toLowerCase()),
-          )
-          .toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  List<Lead> _cached(String query) => _cache.values.where((l) =>
+    _visible(l) && l.name.toLowerCase().contains(query.toLowerCase())).toList()
+    ..sort((a,b) => b.updatedAt.compareTo(a.updatedAt));
+  LeadPage _cachedPage(int page,String query,{String? notice}) {
+    final list = _cached(query);
+    return LeadPage(list.skip((page-1)*20).take(20).toList(),list.length > page*20,
+      fromCache:true,notice:notice);
+  }
 
   @override
-  Future<LeadPage> list({required int page, required String query}) =>
-      _serial(() async {
-        if (!online) {
-          final local = _cached(query);
-          return LeadPage(
-            local.skip((page - 1) * 20).take(20).toList(),
-            local.length > page * 20,
-            fromCache: true,
-          );
+  Future<LeadPage> list({required int page,required String query}) async {
+    await _serial(() async {});
+    if (!online) return _serial(() async => _cachedPage(page,query));
+    try {
+      final response = await remote.fetch(page: page, query: query);
+      return await _serial(() async {
+        final leads = response.items.where(_visible);
+        for (final lead in leads) {
+          final previous = _cache[lead.id];
+          if (!_outbox.pending.containsKey(lead.id) && !_outbox.failed.containsKey(lead.id) &&
+              (previous == null || previous.version <= lead.version)) {
+            _cache[lead.id] = lead;
+          }
         }
-        try {
-          final response = await remote.fetch(page: page, query: query);
-          _checkSession();
-          final leads = response.items.where(_visible).toList();
-          for (final lead in leads) {
-            if (!_queue.containsKey(lead.id)) _cache[lead.id] = lead;
+        await _persist();
+        final results = <String,Lead>{};
+        if (page == 1) {
+          for (final m in [..._outbox.pending.values,..._outbox.failed.values]) {
+            if (m.lead.name.toLowerCase().contains(query.toLowerCase())) results[m.lead.id] = m.lead;
           }
-          await _persist();
-          final results = <String, Lead>{};
-          if (page == 1) {
-            for (final m in _queue.values) {
-              if (m.lead.name.toLowerCase().contains(query.toLowerCase())) {
-                results[m.lead.id] = m.lead;
-              }
-            }
-          }
-          for (final lead in leads) {
-            final local = _queue[lead.id]?.lead ?? lead;
-            if (local.name.toLowerCase().contains(query.toLowerCase())) {
-              results[local.id] = local;
-            }
-          }
-          return LeadPage(results.values.toList(), response.hasMore);
-        } catch (e) {
-          final failure = ApiFailure.from(e);
-          if (failure.kind == FailureKind.offline) {
-            final local = _cached(query);
-            return LeadPage(
-              local.skip((page - 1) * 20).take(20).toList(),
-              local.length > page * 20,
-              fromCache: true,
-            );
-          }
-          rethrow;
         }
+        for (final lead in leads) {
+          final cached = _cache[lead.id] ?? lead;
+          if (cached.name.toLowerCase().contains(query.toLowerCase())) results[lead.id] = cached;
+        }
+        return LeadPage(results.values.toList(),response.hasMore);
       });
-
+    } on DioException catch (e) {
+      final failure = ApiFailure.from(e);
+      if (failure.kind == FailureKind.offline || failure.kind == FailureKind.server) {
+        return _serial(() async {
+          if (_cache.isEmpty && online && failure.kind == FailureKind.server) {
+            throw LeadUnavailableFailure(failure.message);
+          }
+          return _cachedPage(page,query,notice:failure.message);
+        });
+      }
+      if (failure.kind == FailureKind.unauthorized) throw LeadSessionFailure(failure.message);
+      throw LeadUnexpectedFailure(failure.message);
+    }
+  }
   @override
-  Future<Lead> save(LeadDraft draft, {Lead? existing}) => _serial(() async {
+  Future<Lead> save(LeadDraft draft,{Lead? existing}) => _serial(() async {
     draft.validate();
     final current = existing == null ? null : _cache[existing.id];
-    if (existing != null && (current == null || !_visible(current))) {
-      throw const ApiFailure(
-        FailureKind.forbidden,
-        'You cannot edit this lead.',
-      );
+    final policy = LeadPolicy(identity);
+    if (existing != null && (current == null || !policy.canAccess(current))) {
+      throw const LeadPermissionFailure('You cannot edit this lead.');
     }
-    if (!LeadPolicy(identity).canSetStatus(draft.status, current?.status)) {
-      throw const ApiFailure(
-        FailureKind.forbidden,
-        'Only managers can set Won or Lost.',
-      );
+    if (!policy.canSetStatus(draft.status,current?.status)) {
+      throw const LeadPermissionFailure('Only managers can set Won or Lost.');
     }
-    final owner = LeadPolicy(identity).assigneeFor(current, draft.assignedTo);
-    if (!['rep1', 'rep2'].contains(owner)) {
-      throw const ApiFailure(
-        FailureKind.invalid,
-        'Select a sales representative.',
-      );
-    }
-    final lead = Lead(
-      id: current?.id ?? const Uuid().v4(),
-      name: draft.name.trim(),
-      company: draft.company.trim(),
-      phone: draft.phone.trim(),
-      status: draft.status,
-      assignedTo: owner,
-      version: current?.version ?? 0,
-      updatedAt: DateTime.now().toUtc(),
-    );
-    final prior = _queue[lead.id];
+    final owner = policy.assigneeFor(current,draft.assignedTo);
+    if (!policy.validAssignee(owner)) throw const LeadValidationFailure('Select a sales representative.');
+    final lead = Lead(id:current?.id ?? const Uuid().v4(),name:draft.name.trim(),
+      company:draft.company.trim(),phone:draft.phone.trim(),status:draft.status,
+      assignedTo:owner,version:current?.version ?? 0,updatedAt:DateTime.now().toUtc());
+    final before = _outbox.toJson();
     _cache[lead.id] = lead;
-    _queue[lead.id] = OutboxMutation(lead, prior?.create ?? current == null);
-    try {
-      await _persist();
-    } catch (_) {
-      if (current == null) {
-        _cache.remove(lead.id);
-      } else {
-        _cache[lead.id] = current;
-      }
-      if (prior == null) {
-        _queue.remove(lead.id);
-      } else {
-        _queue[lead.id] = prior;
-      }
+    _outbox.enqueue(lead,create:current == null);
+    try { await _persist(); } catch (_) {
+      if (current == null) { _cache.remove(lead.id); } else { _cache[lead.id] = current; }
+      _outbox.restore(before,_visible);
       rethrow;
     }
     _notify();
@@ -202,56 +155,46 @@ class LeadRepositoryImpl implements LeadSessionRepository {
   });
 
   @override
-  Future<void> sync() => _serial(() async {
-    if (!online || _queue.isEmpty) return;
-    String? message;
-    for (final item in _queue.values.toList()) {
-      _checkSession();
-      if (!online) break;
-      final lead = item.lead;
-      try {
-        final server = item.create
-            ? await remote.create(lead)
-            : await remote.update(lead);
+  Future<void> sync() async {
+    if (_syncing || !online || _closed) return;
+    _syncing = true;
+    try {
+      final batch = await _serial(() async => _outbox.pending.values.toList());
+      for (final item in batch) {
         _checkSession();
-        // If a create was accepted before an uncertain retry, POST returns existing.
-        // Apply any newer local values with the returned server version.
-        if (item.create &&
-            (server.name != lead.name ||
-                server.company != lead.company ||
-                server.phone != lead.phone ||
-                server.status != lead.status)) {
-          final updated = await remote.update(lead, version: server.version);
-          _checkSession();
-          _cache[lead.id] = updated;
-        } else {
-          _cache[lead.id] = server;
-        }
-        _queue.remove(lead.id);
-        await _persist();
-      } on DioException catch (e) {
-        _checkSession();
-        if (e.response?.statusCode == 409 &&
-            e.response?.data is Map &&
-            (e.response!.data as Map)['current'] is Map) {
-          final server = LeadDto.fromJson(
-            Map<String, dynamic>.from(
-              (e.response!.data as Map)['current'] as Map,
-            ),
-          ).entity;
-          _cache[lead.id] = server;
-          _queue.remove(lead.id);
-          await _persist();
-          message = 'A conflicting edit was replaced with the server version.';
-          continue;
-        }
-        message = '${ApiFailure.from(e).message} Change kept in queue.';
-        break;
+        if (!online) break;
+        // Skip entries superseded before submission; a later sync handles the new draft.
+        final current = await _serial(() async => _outbox.pending[item.lead.id]);
+        if (!identical(current,item)) continue;
+        final result = await _engine.submit(item);
+        await _serial(() async {
+          final before = _outbox.toJson();
+          final previous = _cache[item.lead.id];
+          String? message;
+          switch (result) {
+            case SyncAccepted(:final lead,:final conflict):
+              _cache[item.lead.id] = _outbox.acknowledge(item,lead);
+              if (conflict) message = 'A conflicting edit was replaced with the server version.';
+            case SyncRejected(:final reason):
+              _outbox.reject(item,reason);
+              message = reason;
+            case SyncRetry(:final reason):
+              _notify(reason);
+              return;
+          }
+          try { await _persist(); } catch (_) {
+            _outbox.restore(before,_visible);
+            if (previous != null) _cache[item.lead.id] = previous;
+            rethrow;
+          }
+          _notify(message);
+        });
+        if (result is SyncRetry) break;
       }
+    } finally {
+      _syncing = false;
     }
-    _notify(message);
-  });
-
+  }
   @override
   Future<void> close() async {
     _closed = true;
