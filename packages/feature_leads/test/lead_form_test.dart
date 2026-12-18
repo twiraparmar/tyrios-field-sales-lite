@@ -3,7 +3,7 @@ import 'package:feature_leads/feature_leads.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'lead_list_bloc_test.dart' show FakeLeads;
+import 'helpers/fake_leads.dart';
 
 void main() {
   testWidgets('form requires name, company and a valid Indian mobile', (

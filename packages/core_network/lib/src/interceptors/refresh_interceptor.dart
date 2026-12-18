@@ -52,7 +52,8 @@ class RefreshInterceptor extends Interceptor {
       return tokens;
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if ((status == 401 || status == 403) && session.generation == generation) {
+      if ((status == 401 || status == 403) &&
+          session.generation == generation) {
         await session.logout();
         return null;
       }
@@ -85,11 +86,14 @@ class RefreshInterceptor extends Interceptor {
           final future = _renew(generation);
           _refresh = future;
           unawaited(
-            future.then<void>((_) {
-              if (identical(_refresh, future)) _refresh = null;
-            }, onError: (Object _, StackTrace __) {
-              if (identical(_refresh, future)) _refresh = null;
-            }),
+            future.then<void>(
+              (_) {
+                if (identical(_refresh, future)) _refresh = null;
+              },
+              onError: (Object _, StackTrace __) {
+                if (identical(_refresh, future)) _refresh = null;
+              },
+            ),
           );
         }
         renewed = await _refresh;

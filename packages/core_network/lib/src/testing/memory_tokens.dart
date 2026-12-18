@@ -7,7 +7,12 @@ class MemoryTokens implements TokenStore {
   @override
   Future<Tokens?> read() async => value;
   @override
-  Future<void> write(Tokens tokens) async { value = tokens; }
+  Future<void> write(Tokens tokens) async {
+    value = tokens;
+  }
+
   @override
-  Future<void> clear() async { value = null; }
+  Future<void> clear() async {
+    value = null;
+  }
 }

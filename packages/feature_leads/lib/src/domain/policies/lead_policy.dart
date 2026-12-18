@@ -15,7 +15,8 @@ class LeadPolicy {
   // Demo team membership belongs to policy, not the widgets or repositories.
   static const representatives = {'rep1': 'Sales rep 1', 'rep2': 'Sales rep 2'};
   bool validAssignee(String id) => representatives.containsKey(id);
-  String get defaultAssignee => isManager ? representatives.keys.first : identity.id;
+  String get defaultAssignee =>
+      isManager ? representatives.keys.first : identity.id;
   String assigneeFor(Lead? existing, String requested) =>
       existing?.assignedTo ?? (isManager ? requested : identity.id);
 }

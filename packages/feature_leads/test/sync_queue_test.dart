@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:core_network/core_network.dart';
 import 'package:core_network/testing.dart';
@@ -86,6 +87,149 @@ void main() {
     expect(mock.leads.length, 31);
   });
 
+  test(
+    '500 mid queue preserves failed attempt and later entries for retry',
+    () async {
+      online = false;
+      final first = await repo.save(draft);
+      final second = await repo.save(draft);
+      final third = await repo.save(draft);
+      var fail = true;
+      api.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (fail &&
+                options.method == 'POST' &&
+                (options.data as Map)['id'] == second.id) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response(requestOptions: options, statusCode: 500),
+                  type: DioExceptionType.badResponse,
+                ),
+              );
+            } else {
+              handler.next(options);
+            }
+          },
+        ),
+      );
+      online = true;
+      await repo.sync();
+      expect(mock.leads.containsKey(first.id), isTrue);
+      expect(repo.pendingIds, {second.id, third.id});
+      fail = false;
+      await repo.sync();
+      expect(repo.pending, isZero);
+      expect(mock.leads.length, 33);
+    },
+  );
+
+  test(
+    'permanent 403 is retained separately and never blocks later entries',
+    () async {
+      online = false;
+      final first = await repo.save(draft);
+      final second = await repo.save(draft);
+      api.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.method == 'POST' &&
+                (options.data as Map)['id'] == first.id) {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response(requestOptions: options, statusCode: 403),
+                  type: DioExceptionType.badResponse,
+                ),
+              );
+            } else {
+              handler.next(options);
+            }
+          },
+        ),
+      );
+      online = true;
+      await repo.sync();
+      expect(repo.pending, isZero);
+      expect(repo.failedIds, {first.id});
+      expect(mock.leads.containsKey(second.id), isTrue);
+      await repo.close();
+      repo = makeRepo();
+      online = false;
+      await repo.list(page: 1, query: '');
+      expect(repo.failedIds, {first.id});
+    },
+  );
+
+  test('server 500 uses a cached page instead of losing list', () async {
+    final initial = await repo.list(page: 1, query: '');
+    api.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.method == 'GET') {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 500),
+                type: DioExceptionType.badResponse,
+              ),
+            );
+          } else {
+            handler.next(options);
+          }
+        },
+      ),
+    );
+    final cached = await repo.list(page: 1, query: '');
+    expect(cached.fromCache, isTrue);
+    expect(
+      cached.items.map((l) => l.id),
+      unorderedEquals(initial.items.map((l) => l.id)),
+    );
+  });
+
+  test(
+    'save during in-flight sync does not wait or lose newer local draft',
+    () async {
+      online = false;
+      final lead = await repo.save(draft);
+      final entered = Completer<void>(), release = Completer<void>();
+      api.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            if (options.method == 'POST') {
+              entered.complete();
+              await release.future;
+            }
+            handler.next(options);
+          },
+        ),
+      );
+      online = true;
+      final syncing = repo.sync();
+      await entered.future;
+      await repo
+          .save(
+            LeadDraft(
+              name: 'Newer',
+              company: 'Retail',
+              phone: '9876543210',
+              status: LeadStatus.contacted,
+              assignedTo: 'rep1',
+            ),
+            existing: lead,
+          )
+          .timeout(const Duration(seconds: 2));
+      release.complete();
+      await syncing;
+      expect(repo.pending, 1);
+      await repo.sync();
+      expect(repo.pending, 0);
+      expect(mock.leads[lead.id]!['name'], 'Newer');
+    },
+  );
+
   test('offline edit coalesces into unsent create', () async {
     online = false;
     final original = await repo.save(draft);
@@ -134,9 +278,7 @@ void main() {
           assignedTo: 'rep1',
         ),
       ),
-      throwsA(
-        isA<ApiFailure>().having((f) => f.kind, 'kind', FailureKind.forbidden),
-      ),
+      throwsA(isA<LeadPermissionFailure>()),
     );
     expect(repo.pending, 0);
   });
@@ -147,7 +289,7 @@ void main() {
     ).entity;
     await expectLater(
       repo.save(draft, existing: other),
-      throwsA(isA<ApiFailure>()),
+      throwsA(isA<LeadPermissionFailure>()),
     );
   });
 

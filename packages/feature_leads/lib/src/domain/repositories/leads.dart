@@ -9,6 +9,7 @@ abstract interface class LeadRepository {
   bool get online;
   LeadActor get identity;
   Stream<SyncStatus> get changes;
+  Future<LeadPage> cached({required int page, required String query});
   Future<LeadPage> list({required int page, required String query});
   Future<Lead> save(LeadDraft draft, {Lead? existing});
   Future<void> sync();

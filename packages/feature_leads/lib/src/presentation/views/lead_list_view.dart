@@ -6,7 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/domain.dart';
 import 'lead_form_view.dart';
-import '../view_models/lead_list/lead_list_view_model.dart';
+import '../view_models/lead_list/lead_list_bloc.dart';
 import '../view_models/lead_list/lead_list_event.dart';
 import '../view_models/lead_list/lead_list_state.dart';
 
@@ -42,14 +42,13 @@ class _LeadListScreenState extends State<LeadListScreen> {
       ),
     );
     if (saved == true && context.mounted) {
-      context.read<LeadListViewModel>().add(const LoadLeads());
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Lead saved locally.')));
     }
   }
 
   Future<void> _refresh(BuildContext context) async {
-    final bloc = context.read<LeadListViewModel>();
+    final bloc = context.read<LeadListBloc>();
     final done = bloc.stream.firstWhere((s) => !s.loading);
     bloc.add(const LoadLeads());
     await done;
@@ -58,7 +57,7 @@ class _LeadListScreenState extends State<LeadListScreen> {
   @override
   Widget build(
     BuildContext context,
-  ) => BlocConsumer<LeadListViewModel, LeadListState>(
+  ) => BlocConsumer<LeadListBloc, LeadListState>(
     listener: (context, state) {
       if (!state.loading && state.notice != null) {
         ScaffoldMessenger.of(context)
@@ -76,7 +75,33 @@ class _LeadListScreenState extends State<LeadListScreen> {
           ),
           IconButton(
             tooltip: 'Logout',
-            onPressed: widget.onLogout,
+            onPressed: () async {
+              if (widget.repository.pending == 0 &&
+                  widget.repository.failedIds.isEmpty) {
+                widget.onLogout();
+                return;
+              }
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text("Discard local changes?"),
+                  content: const Text(
+                    "Unsynced or rejected edits will be removed when you sign out.",
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text("Cancel"),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text("Sign out"),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true && context.mounted) widget.onLogout();
+            },
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -101,7 +126,7 @@ class _LeadListScreenState extends State<LeadListScreen> {
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   Text(
-                    '${widget.repository.identity.role.name == 'manager' ? 'Sales manager · All leads' : 'Sales rep · My leads'}  •  ${state.pending} pending sync',
+                    '${widget.repository.identity.isManager ? 'Sales manager · All leads' : 'Sales rep · My leads'}  •  ${state.pending} pending sync',
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -114,7 +139,7 @@ class _LeadListScreenState extends State<LeadListScreen> {
                       _debounce?.cancel();
                       _debounce = Timer(const Duration(milliseconds: 350), () {
                         if (mounted) {
-                          context.read<LeadListViewModel>().add(
+                          context.read<LeadListBloc>().add(
                             LoadLeads(query: value.trim()),
                           );
                         }
@@ -124,16 +149,22 @@ class _LeadListScreenState extends State<LeadListScreen> {
                 ],
               ),
             ),
-            if (state.offline)
+            if (state.offline || state.fromCache)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
                 padding: const EdgeInsets.all(12),
                 color: Theme.of(context).colorScheme.tertiaryContainer,
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.cloud_off),
-                    SizedBox(width: 8),
-                    Expanded(child: Text('Offline · Showing saved leads')),
+                    const Icon(Icons.cloud_off),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        state.offline
+                            ? 'Offline · Showing saved leads'
+                            : 'Server unavailable · Showing saved leads',
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -153,9 +184,8 @@ class _LeadListScreenState extends State<LeadListScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => context.read<LeadListViewModel>().add(
-                        const LoadLeads(),
-                      ),
+                      onPressed: () =>
+                          context.read<LeadListBloc>().add(const LoadLeads()),
                       child: const Text('Retry'),
                     ),
                   ],
@@ -174,7 +204,7 @@ class _LeadListScreenState extends State<LeadListScreen> {
                               !state.loading &&
                               state.error == null &&
                               state.items.isNotEmpty) {
-                            context.read<LeadListViewModel>().add(
+                            context.read<LeadListBloc>().add(
                               const LoadLeads(more: true),
                             );
                           }
@@ -204,9 +234,9 @@ class _LeadListScreenState extends State<LeadListScreen> {
                                 child: TextButton(
                                   onPressed: state.loading
                                       ? null
-                                      : () => context
-                                            .read<LeadListViewModel>()
-                                            .add(const LoadLeads(more: true)),
+                                      : () => context.read<LeadListBloc>().add(
+                                          const LoadLeads(more: true),
+                                        ),
                                   child: const Text('Load more'),
                                 ),
                               );
@@ -232,7 +262,11 @@ class _LeadListScreenState extends State<LeadListScreen> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  '${lead.company}\n+91 ${lead.phone}',
+                                  '${lead.company}\n+91 ${lead.phone}${state.failedIds.contains(lead.id)
+                                      ? '\nSync failed · Edit to retry'
+                                      : state.pendingIds.contains(lead.id)
+                                      ? '\nPending sync'
+                                      : ''}',
                                 ),
                                 isThreeLine: true,
                                 trailing: Chip(

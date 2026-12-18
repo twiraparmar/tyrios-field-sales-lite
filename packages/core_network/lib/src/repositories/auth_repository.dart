@@ -19,7 +19,10 @@ class AuthRepository {
       await session.set(tokens, expectedGeneration: generation, announce: true);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        throw const ApiFailure(FailureKind.unauthorized, 'Incorrect email or password.');
+        throw const ApiFailure(
+          FailureKind.unauthorized,
+          'Incorrect email or password.',
+        );
       }
       throw ApiFailure.from(e);
     } catch (e) {

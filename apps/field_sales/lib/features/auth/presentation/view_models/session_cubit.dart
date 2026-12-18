@@ -5,16 +5,18 @@ import 'package:feature_leads/feature_leads.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/services/network_monitor.dart';
+import '../../../../app/services/sync_coordinator.dart';
 import 'session_state.dart';
 
-class SessionViewModel extends Cubit<SessionState> {
-  SessionViewModel(
+class SessionCubit extends Cubit<SessionState> {
+  SessionCubit(
     this.session,
     this.auth,
     this.createRepository,
     this.clearCache,
     this.network,
   ) : super(const SessionState()) {
+    _syncCoordinator = SyncCoordinator(() => network.online);
     _sessionSub = session.changes.listen(_onSession);
     _networkSub = network.changes.listen((_) {
       if (isClosed) return;
@@ -24,11 +26,11 @@ class SessionViewModel extends Cubit<SessionState> {
           busy: state.busy,
           error: state.error,
           demoOffline: network.demoOffline,
+          online: network.online,
         ),
       );
-      _sync();
+      _syncCoordinator.trigger();
     });
-    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _sync());
     final identity = session.identity;
     if (identity != null) _onSession(identity);
   }
@@ -44,19 +46,26 @@ class SessionViewModel extends Cubit<SessionState> {
   final NetworkMonitor network;
   late final StreamSubscription<Identity?> _sessionSub;
   late final StreamSubscription<bool> _networkSub;
-  late final Timer _timer;
-  bool _syncing = false;
+  late final SyncCoordinator _syncCoordinator;
   bool _ending = false;
   Future<void> _onSession(Identity? identity) async {
     if (identity == null) {
       if (_ending) return;
       _ending = true;
+      _syncCoordinator.detach();
       final old = state.repository;
       emit(const SessionState(busy: true));
       try {
         await old?.close();
         await clearCache();
-        if (!isClosed) emit(SessionState(demoOffline: network.demoOffline));
+        if (!isClosed) {
+          emit(
+            SessionState(
+              demoOffline: network.demoOffline,
+              online: network.online,
+            ),
+          );
+        }
       } catch (_) {
         if (!isClosed) {
           emit(
@@ -73,8 +82,14 @@ class SessionViewModel extends Cubit<SessionState> {
     }
     final generation = session.generation;
     final repo = createRepository(identity, generation);
-    emit(SessionState(repository: repo, demoOffline: network.demoOffline));
-    _sync();
+    emit(
+      SessionState(
+        repository: repo,
+        demoOffline: network.demoOffline,
+        online: network.online,
+      ),
+    );
+    _syncCoordinator.attach(repo);
   }
 
   Future<void> login(String email, String password) async {
@@ -88,6 +103,7 @@ class SessionViewModel extends Cubit<SessionState> {
           SessionState(
             error: ApiFailure.from(e).message,
             demoOffline: network.demoOffline,
+            online: network.online,
           ),
         );
       }
@@ -110,22 +126,9 @@ class SessionViewModel extends Cubit<SessionState> {
   }
 
   void toggleOffline() => network.toggle();
-  Future<void> _sync() async {
-    final repo = state.repository;
-    if (_syncing || repo == null || !network.online) return;
-    _syncing = true;
-    try {
-      await SyncLeads(repo)();
-    } catch (_) {
-      /* Session ended or storage unavailable; queue is persisted. */
-    } finally {
-      _syncing = false;
-    }
-  }
-
   @override
   Future<void> close() async {
-    _timer.cancel();
+    _syncCoordinator.detach();
     await _sessionSub.cancel();
     await _networkSub.cancel();
     await state.repository?.close();

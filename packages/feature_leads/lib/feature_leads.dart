@@ -1,9 +1,9 @@
 export 'src/domain/domain.dart';
 export 'src/data/repositories/lead_repository_impl.dart';
 export 'src/data/models/lead_dto.dart';
-export 'src/presentation/view_models/lead_list/lead_list_view_model.dart';
+export 'src/presentation/view_models/lead_list/lead_list_bloc.dart';
 export 'src/presentation/view_models/lead_list/lead_list_event.dart';
 export 'src/presentation/view_models/lead_list/lead_list_state.dart';
-export 'src/presentation/view_models/lead_form/lead_form_view_model.dart';
+export 'src/presentation/view_models/lead_form/lead_form_cubit.dart';
 export 'src/presentation/views/lead_form_view.dart';
 export 'src/presentation/views/lead_list_view.dart';

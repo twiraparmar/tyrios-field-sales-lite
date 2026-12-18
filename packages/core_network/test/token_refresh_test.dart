@@ -55,6 +55,84 @@ void main() {
     expect(mock.refreshCalls, 1);
   });
 
+  test('refresh 500 keeps tokens and permits another refresh', () async {
+    final initial = session.tokens!;
+    var fail = true;
+    auth.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (fail && options.path == '/auth/refresh') {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 500),
+                type: DioExceptionType.badResponse,
+              ),
+            );
+          } else {
+            handler.next(options);
+          }
+        },
+      ),
+    );
+    now = now.add(const Duration(seconds: 61));
+    await expectLater(
+      api.get<dynamic>('/leads'),
+      throwsA(
+        isA<DioException>().having(
+          (e) => e.response?.statusCode,
+          'status',
+          500,
+        ),
+      ),
+    );
+    expect(store.value!.refresh, initial.refresh);
+    expect(session.identity!.id, 'rep1');
+    fail = false;
+    expect((await api.get<dynamic>('/leads')).statusCode, 200);
+    expect(session.tokens!.refresh, isNot(initial.refresh));
+  });
+
+  test('retry once when retried resource also returns 401', () async {
+    var attempts = 0;
+    api.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/leads') {
+            attempts++;
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 401),
+                type: DioExceptionType.badResponse,
+              ),
+              true,
+            );
+          } else {
+            handler.next(options);
+          }
+        },
+      ),
+    );
+    await expectLater(api.get<dynamic>('/leads'), throwsA(isA<DioException>()));
+    expect(mock.refreshCalls, 1);
+    expect(attempts, 2);
+    expect(session.identity, isNotNull);
+  });
+
+  test('wrong password has a specific failure', () async {
+    await expectLater(
+      AuthRepository(auth, session).login('rep1@tyrios.test', 'wrong'),
+      throwsA(
+        isA<ApiFailure>().having(
+          (e) => e.message,
+          'message',
+          'Incorrect email or password.',
+        ),
+      ),
+    );
+  });
+
   test('session restores without a fresh login', () async {
     final restored = Session(store);
     await restored.restore();

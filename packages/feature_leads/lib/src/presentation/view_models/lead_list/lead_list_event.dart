@@ -5,9 +5,9 @@ sealed class LeadListEvent {
 }
 
 class LoadLeads extends LeadListEvent {
-  const LoadLeads({this.query, this.more = false});
+  const LoadLeads({this.query, this.more = false, this.keepPages = false});
   final String? query;
-  final bool more;
+  final bool more, keepPages;
 }
 
 class LeadsChanged extends LeadListEvent {

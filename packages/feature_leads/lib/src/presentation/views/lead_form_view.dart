@@ -4,7 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/domain.dart';
 import '../view_models/lead_form/lead_form_state.dart';
-import '../view_models/lead_form/lead_form_view_model.dart';
+import '../view_models/lead_form/lead_form_cubit.dart';
 
 class LeadForm extends StatefulWidget {
   const LeadForm({super.key, required this.repository, this.existing});
@@ -31,8 +31,8 @@ class _LeadFormState extends State<LeadForm> {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => LeadFormViewModel(widget.repository, widget.existing),
-    child: BlocConsumer<LeadFormViewModel, LeadFormState>(
+    create: (_) => LeadFormCubit(widget.repository, widget.existing),
+    child: BlocConsumer<LeadFormCubit, LeadFormState>(
       listener: (context, state) {
         if (state.saved) Navigator.pop(context, true);
         if (state.error != null) {
@@ -50,7 +50,7 @@ class _LeadFormState extends State<LeadForm> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                if (!context.read<LeadFormViewModel>().online)
+                if (!context.read<LeadFormCubit>().online)
                   const Card(
                     child: Padding(
                       padding: EdgeInsets.all(12),
@@ -87,7 +87,7 @@ class _LeadFormState extends State<LeadForm> {
                   initialValue: _status,
                   decoration: const InputDecoration(labelText: 'Status'),
                   items: context
-                      .read<LeadFormViewModel>()
+                      .read<LeadFormCubit>()
                       .statuses
                       .map(
                         (s) => DropdownMenuItem(value: s, child: Text(s.label)),
@@ -97,24 +97,24 @@ class _LeadFormState extends State<LeadForm> {
                       ? null
                       : (value) => setState(() => _status = value!),
                 ),
-                if (context.read<LeadFormViewModel>().isManager &&
+                if (context.read<LeadFormCubit>().isManager &&
                     widget.existing == null) ...[
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue:
-                        _owner ??
-                        context.read<LeadFormViewModel>().initialOwner,
+                        _owner ?? context.read<LeadFormCubit>().initialOwner,
                     decoration: const InputDecoration(labelText: 'Assigned to'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'rep1',
-                        child: Text('Sales rep 1'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'rep2',
-                        child: Text('Sales rep 2'),
-                      ),
-                    ],
+                    items: context
+                        .read<LeadFormCubit>()
+                        .representatives
+                        .entries
+                        .map(
+                          (e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(e.value),
+                          ),
+                        )
+                        .toList(),
                     onChanged: state.saving
                         ? null
                         : (value) => setState(() => _owner = value!),
@@ -126,7 +126,7 @@ class _LeadFormState extends State<LeadForm> {
                       ? null
                       : () {
                           if (_key.currentState!.validate()) {
-                            context.read<LeadFormViewModel>().save(
+                            context.read<LeadFormCubit>().save(
                               LeadDraft(
                                 name: _name.text,
                                 company: _company.text,
@@ -134,9 +134,7 @@ class _LeadFormState extends State<LeadForm> {
                                 status: _status,
                                 assignedTo:
                                     _owner ??
-                                    context
-                                        .read<LeadFormViewModel>()
-                                        .initialOwner,
+                                    context.read<LeadFormCubit>().initialOwner,
                               ),
                             );
                           }

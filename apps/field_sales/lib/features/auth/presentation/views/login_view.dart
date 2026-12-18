@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../view_models/session_view_model.dart';
+import '../view_models/session_cubit.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -24,7 +24,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<SessionViewModel>().state;
+    final state = context.watch<SessionCubit>().state;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -63,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         labelText: 'Email',
                         prefixIcon: Icon(Icons.mail_outline),
                       ),
-                      validator: SessionViewModel.emailError,
+                      validator: SessionCubit.emailError,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -79,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ),
-                      validator: SessionViewModel.passwordError,
+                      validator: SessionCubit.passwordError,
                     ),
                     const SizedBox(height: 20),
                     if (state.error != null)
@@ -97,7 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? null
                           : () {
                               if (_form.currentState!.validate()) {
-                                context.read<SessionViewModel>().login(
+                                context.read<SessionCubit>().login(
                                   _email.text,
                                   _password.text,
                                 );
@@ -118,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     if (state.demoOffline)
                       TextButton(
                         onPressed: () =>
-                            context.read<SessionViewModel>().toggleOffline(),
+                            context.read<SessionCubit>().toggleOffline(),
                         child: const Text('Reconnect demo'),
                       ),
                   ],

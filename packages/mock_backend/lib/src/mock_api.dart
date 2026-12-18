@@ -73,7 +73,8 @@ class MockApi {
     final access =
         '${_part({'alg': 'none', 'typ': 'JWT'})}.${_part(payload)}.demo';
     // Mock-only nonce; rotation is enforced during the mock process lifetime.
-    final refresh = 'demo-refresh-$id-${clock().microsecondsSinceEpoch}-${++_serial}-${random.nextInt(1 << 31)}';
+    final refresh =
+        'demo-refresh-$id-${clock().microsecondsSinceEpoch}-${++_serial}-${random.nextInt(1 << 31)}';
     _refreshTokens[refresh] = id;
     return {'accessToken': access, 'refreshToken': refresh};
   }
@@ -130,9 +131,13 @@ class MockApi {
     }
     if (path == '/auth/refresh' && method == 'POST') {
       final token = body['refreshToken'];
-      if (token is! String || _consumedTokens.contains(token)) return _response(401, {});
+      if (token is! String || _consumedTokens.contains(token)) {
+        return _response(401, {});
+      }
       // A restarted demo process has no server persistence; accept the demo token format.
-      final match = RegExp(r'^demo-refresh-(rep1|rep2|manager)-\d+-\d+-\d+$').firstMatch(token);
+      final match = RegExp(
+        r'^demo-refresh-(rep1|rep2|manager)(?:-\d+-\d+-\d+)?$',
+      ).firstMatch(token);
       final id = _refreshTokens.remove(token) ?? match?.group(1);
       if (id == null) return _response(401, {});
       _consumedTokens.add(token);
