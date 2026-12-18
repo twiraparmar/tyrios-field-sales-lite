@@ -1,0 +1,21 @@
+name: field_sales
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.6.0
+resolution: workspace
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_bloc: ^9.1.0
+  dio: ^5.8.0
+  connectivity_plus: ^6.1.4
+  core_network: any
+  core_storage: any
+  feature_leads: any
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true

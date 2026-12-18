@@ -1,0 +1,17 @@
+name: tyrios_workspace
+publish_to: none
+environment:
+  sdk: ^3.6.0
+workspace:
+  - apps/field_sales
+  - packages/core_network
+  - packages/core_storage
+  - packages/feature_leads
+dev_dependencies:
+  melos: ^7.0.0
+melos:
+  scripts:
+    analyze:
+      run: melos exec -- flutter analyze
+    test:
+      run: melos exec --dir-exists=test -- flutter test
