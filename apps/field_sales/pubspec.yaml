@@ -13,6 +13,7 @@ dependencies:
   flutter_secure_storage: ^9.2.4
   hive_flutter: ^1.1.0
   core_network: any
+  mock_backend: any
   core_storage: any
   feature_leads: any
 dev_dependencies:

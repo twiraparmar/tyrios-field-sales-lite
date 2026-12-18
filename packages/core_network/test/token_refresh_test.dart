@@ -1,21 +1,8 @@
 import 'package:core_network/core_network.dart';
+import 'package:core_network/testing.dart';
+import 'package:mock_backend/mock_backend.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-class MemoryTokens implements TokenStore {
-  Tokens? value;
-  @override
-  Future<Tokens?> read() async => value;
-  @override
-  Future<void> write(Tokens tokens) async {
-    value = tokens;
-  }
-
-  @override
-  Future<void> clear() async {
-    value = null;
-  }
-}
 
 void main() {
   late DateTime now;

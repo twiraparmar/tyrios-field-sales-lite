@@ -13,6 +13,7 @@ dependencies:
   core_network: any
   core_storage: any
 dev_dependencies:
+  mock_backend: any
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0

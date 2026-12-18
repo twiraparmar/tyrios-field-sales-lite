@@ -6,6 +6,7 @@ workspace:
   - apps/field_sales
   - packages/core_network
   - packages/core_storage
+  - packages/mock_backend
   - packages/feature_leads
 dev_dependencies:
   melos: ^7.0.0

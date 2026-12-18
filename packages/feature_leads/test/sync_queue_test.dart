@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:core_network/core_network.dart';
+import 'package:core_network/testing.dart';
+import 'package:mock_backend/mock_backend.dart';
 import 'package:core_storage/core_storage.dart';
 import 'package:dio/dio.dart';
 import 'package:feature_leads/feature_leads.dart';
@@ -19,21 +21,6 @@ class MemoryStore implements SnapshotStore {
 
   @override
   Future<void> clear() async => data.clear();
-}
-
-class MemoryTokens implements TokenStore {
-  Tokens? tokens;
-  @override
-  Future<Tokens?> read() async => tokens;
-  @override
-  Future<void> write(Tokens value) async {
-    tokens = value;
-  }
-
-  @override
-  Future<void> clear() async {
-    tokens = null;
-  }
 }
 
 void main() {
